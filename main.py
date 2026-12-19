@@ -51,6 +51,9 @@ class NasytJmPlugin(Star):
     def _send_immediately(self) -> bool:
         return self._config_bool("send_immediately", True)
 
+    def _verbose_download(self) -> bool:
+        return self._config_bool("verbose_download", False)
+
     def _auto_recall(self) -> bool:
         return self._config_bool("auto_recall", True)
 
@@ -123,30 +126,30 @@ class NasytJmPlugin(Star):
 
     async def _send_and_track(
         self, event: AstrMessageEvent, text: str, recall: bool
-    ) -> AstrMessageEvent | None:
-        """发送普通文本并在后台安排撤回；返回 None 时由调用方交给管线发送。"""
+    ) -> bool:
+        """发送普通文本并在后台安排撤回；返回 True 表示已发送成功，不需要再 yield。"""
         try:
             chat_chain = MessageChain().message(text)
             action = getattr(event, "send", None)
             if not callable(action):
-                return None
+                return False
             ret = await action(chat_chain)
-            message_id = None
-            if isinstance(ret, dict):
-                message_id = ret.get("message_id") or ret.get("id")
-            elif hasattr(ret, "message_id"):
-                message_id = getattr(ret, "message_id")
-            if message_id is None:
-                # webchat 等平台发送后没有返回 message_id，无法撤回
-                return ret
-            if recall and self._auto_recall():
-                asyncio.create_task(
-                    self._recall_after(event, str(message_id), self._recall_seconds())
-                )
-            return ret
         except Exception as e:
             logger.debug(f"直接发送消息失败，退回管线发送：{e}")
-            return None
+            return False
+
+        message_id = None
+        if isinstance(ret, dict):
+            message_id = ret.get("message_id") or ret.get("id")
+        elif hasattr(ret, "message_id"):
+            message_id = getattr(ret, "message_id")
+
+        if recall and self._auto_recall() and message_id is not None:
+            asyncio.create_task(
+                self._recall_after(event, str(message_id), self._recall_seconds())
+            )
+        # 已成功发送（即使 webchat 等平台没有返回 message_id），也不应该再 yield 一次
+        return True
 
     @staticmethod
     def _snapshot(directory: str) -> dict[str, tuple[int, int]]:
@@ -209,6 +212,17 @@ class NasytJmPlugin(Star):
             return match.group(1).strip()
         return None
 
+    def _format_download_detail(self, text: str) -> str:
+        """保留 jmcomic 的下载详细信息，去掉会暴露本地保存路径的进度首行。"""
+        lines = []
+        for line in text.splitlines():
+            if line.strip().startswith("==>"):
+                continue
+            if not line.strip():
+                continue
+            lines.append(line.rstrip())
+        return self._code_block("\n".join(lines)) if lines else "✅ 下载完成"
+
     @staticmethod
     def _code_block(text: str) -> str:
         return f"```\n{text}\n```"
@@ -222,7 +236,7 @@ class NasytJmPlugin(Star):
         download_dir = self._download_dir()
         logger.info(f"[jmcomic jm] 下载 {album_id} -> {download_dir}")
 
-        if await self._send_and_track(event, f"📥 开始下载 JM{album_id}", True) is None:
+        if not await self._send_and_track(event, f"📥 开始下载 JM{album_id}", True):
             yield event.plain_result(f"📥 开始下载 JM{album_id}")
         before = self._snapshot(download_dir)
 
@@ -231,10 +245,6 @@ class NasytJmPlugin(Star):
         if self._pack_enabled():
             pack_format = self._pack_format()
             args += ["--pack", pack_format]
-            if await self._send_and_track(
-                event, f"📦 下载完成后打包为 {pack_format.upper()}", True
-            ) is None:
-                yield event.plain_result(f"📦 下载完成后打包为 {pack_format.upper()}")
 
         code, res = await self._exec(args)
         after = self._snapshot(download_dir)
@@ -248,30 +258,35 @@ class NasytJmPlugin(Star):
                 summary = f"✅ 下载完成：{done_pages} 页"
             else:
                 summary = "✅ 下载完成：已是最新（没有新增文件）"
-            if await self._send_and_track(event, summary, False) is None:
+            if not await self._send_and_track(event, summary, False):
                 yield event.plain_result(summary)
         else:
-            if await self._send_and_track(event, res, True) is None:
+            if not await self._send_and_track(event, res, True):
                 yield event.plain_result(self._code_block(res))
             return
+
+        if self._verbose_download():
+            detail = self._format_download_detail(res)
+            if not await self._send_and_track(event, detail, True):
+                yield event.plain_result(detail)
 
         if not pack_format:
             return
         archive = self._archive_path(res)
         if not archive:
             msg = "⚠️ 未找到打包生成的归档文件"
-            if await self._send_and_track(event, msg, True) is None:
+            if not await self._send_and_track(event, msg, True):
                 yield event.plain_result(msg)
             return
         archive = os.path.abspath(archive)
         if not os.path.isfile(archive):
             msg = f"⚠️ 归档文件不存在：{archive}"
-            if await self._send_and_track(event, msg, True) is None:
+            if not await self._send_and_track(event, msg, True):
                 yield event.plain_result(msg)
             return
         archive_size = os.path.getsize(archive)
         msg = f"✅ 打包完成：{os.path.basename(archive)}，共 {self._format_size(archive_size)}"
-        if await self._send_and_track(event, msg, True) is None:
+        if not await self._send_and_track(event, msg, True):
             yield event.plain_result(msg)
         if not self._send_immediately():
             return
@@ -300,5 +315,5 @@ class NasytJmPlugin(Star):
         logger.info(f"[jmcomic js] 搜索 {keyword}")
         res = await self._run_jmcomic(["search", keyword])
         text = self._code_block(res)
-        if await self._send_and_track(event, text, True) is None:
+        if not await self._send_and_track(event, text, True):
             yield event.plain_result(text)

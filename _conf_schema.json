@@ -34,5 +34,11 @@
     "type": "int",
     "hint": "普通消息发送后多少秒撤回，默认 60 秒",
     "default": 60
+  },
+  "verbose_download": {
+    "description": "是否输出下载详细信息",
+    "type": "bool",
+    "hint": "开启后下载完成会额外发送 jmcomic 的详细信息（如本子名、章节、进度等，不显示保存路径）",
+    "default": false
   }
 }
