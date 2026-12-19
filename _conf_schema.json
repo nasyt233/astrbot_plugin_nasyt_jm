@@ -1,0 +1,8 @@
+{
+  "download_dir": {
+    "description": "下载目录",
+    "type": "string",
+    "hint": "jmcomic 的 -o 输出根目录，可填绝对路径或相对 AstrBot 运行目录的路径",
+    "default": "./downloads"
+  }
+}
