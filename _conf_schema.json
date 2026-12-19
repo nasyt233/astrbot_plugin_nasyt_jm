@@ -4,5 +4,23 @@
     "type": "string",
     "hint": "jmcomic 的 -o 输出根目录，可填绝对路径或相对 AstrBot 运行目录的路径",
     "default": "./downloads"
+  },
+  "pack_cbz": {
+    "description": "是否打包",
+    "type": "bool",
+    "hint": "开启后下载完成会自动打包为 ZIP 或 PDF",
+    "default": false
+  },
+  "pack_format": {
+    "description": "打包格式",
+    "type": "string",
+    "hint": "可选 zip 或 pdf，仅在开启打包时生效",
+    "default": "zip"
+  },
+  "send_immediately": {
+    "description": "是否立即发送",
+    "type": "bool",
+    "hint": "开启后下载并打包完成会直接把归档文件发到当前会话",
+    "default": true
   }
 }
