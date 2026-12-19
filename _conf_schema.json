@@ -22,5 +22,17 @@
     "type": "bool",
     "hint": "开启后下载并打包完成会直接把归档文件发到当前会话",
     "default": true
+  },
+  "auto_recall": {
+    "description": "自动撤回普通消息",
+    "type": "bool",
+    "hint": "开启后下载进度、打包提示、搜索结果等普通消息会定时撤回，下载汇总和归档文件不撤回",
+    "default": true
+  },
+  "recall_seconds": {
+    "description": "撤回延迟（秒）",
+    "type": "int",
+    "hint": "普通消息发送后多少秒撤回，默认 60 秒",
+    "default": 60
   }
 }
