@@ -133,53 +133,170 @@ class NasytJmPlugin(Star):
         _, output = await self._exec(args)
         return output
 
+    @staticmethod
+    def _platform_name(event: AstrMessageEvent) -> str:
+        platform = getattr(event, "platform_meta", None)
+        return str(getattr(platform, "name", "") or "")
+
+    @staticmethod
+    def _extract_message_id(ret: object) -> str | None:
+        if ret is None:
+            return None
+        if isinstance(ret, dict):
+            value = ret.get("id") or ret.get("message_id")
+            return str(value) if value else None
+        for attr in ("id", "message_id"):
+            value = getattr(ret, attr, None)
+            if value:
+                return str(value)
+        return None
+
+    def _qq_target(self, event: AstrMessageEvent) -> tuple[str, str, str] | None:
+        """返回 QQ 官方 API 的 (scene, openid, channel_id)。
+
+        scene 为 group / c2c / guild，用于选择撤回接口。
+        """
+        raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+        if raw is None:
+            return None
+        group_openid = getattr(raw, "group_openid", None)
+        channel_id = getattr(raw, "channel_id", None)
+        if group_openid:
+            return "group", str(group_openid), ""
+        if channel_id:
+            return "guild", str(channel_id), str(channel_id)
+        user_openid = None
+        author = getattr(raw, "author", None)
+        user_openid = (
+            getattr(author, "user_openid", None)
+            or getattr(author, "id", None)
+            or getattr(raw, "user_openid", None)
+        )
+        if user_openid:
+            return "c2c", str(user_openid), ""
+        return None
+
+    async def _recall_message(self, event: AstrMessageEvent, message_id: str) -> None:
+        """按平台调用撤回接口。"""
+        if self._platform_name(event) == "qq_official":
+            await self._recall_qq_official(event, message_id)
+            return
+        bot = getattr(event, "bot", None)
+        if bot is not None:
+            action = getattr(bot, "delete_msg", None)
+            if callable(action):
+                await action(message_id=message_id)
+                return
+            action = getattr(bot, "call_action", None)
+            if callable(action):
+                await action("delete_msg", message_id=message_id)
+                return
+        sender = getattr(event, "send", None)
+        if callable(sender):
+            try:
+                await sender("delete_msg", message_id=message_id)
+            except TypeError:
+                pass
+
+    async def _recall_qq_official(self, event: AstrMessageEvent, message_id: str) -> None:
+        target = self._qq_target(event)
+        bot = getattr(event, "bot", None)
+        if target is None or bot is None:
+            logger.warning("QQ 官方机器人缺少撤回目标或 bot，无法撤回")
+            return
+        scene, openid, channel_id = target
+        action = getattr(bot, "recall_message", None)
+        if scene == "guild" and callable(action):
+            await action(channel_id=channel_id, message_id=message_id)
+            return
+
+        try:
+            from botpy.http import Route
+        except Exception as e:
+            logger.warning(f"QQ 官方撤回失败，缺少 botpy.http: {e}")
+            return
+
+        http = getattr(bot, "http", None)
+        request = getattr(http, "request", None)
+        if not callable(request):
+            logger.warning("QQ 官方撤回失败，缺少 bot.http.request")
+            return
+        if scene == "group":
+            route = Route(
+                "DELETE",
+                "/v2/groups/{group_openid}/messages/{message_id}",
+                group_openid=openid,
+                message_id=message_id,
+            )
+        else:
+            route = Route(
+                "DELETE",
+                "/v2/users/{user_openid}/messages/{message_id}",
+                user_openid=openid,
+                message_id=message_id,
+            )
+        await request(route)
+
     async def _recall_after(self, event: AstrMessageEvent, message_id: str | None, delay: int) -> None:
         """延时撤回普通消息；文件消息不会被调用。"""
         if not message_id:
             return
         await asyncio.sleep(delay)
         try:
-            bot = getattr(event, "bot", None)
-            if bot is not None:
-                action = getattr(bot, "delete_msg", None)
-                if callable(action):
-                    await action(message_id=message_id)
-                    return
-                action = getattr(bot, "call_action", None)
-                if callable(action):
-                    await action("delete_msg", message_id=message_id)
-                    return
-            sender = getattr(event, "send", None)
-            if callable(sender):
-                await sender("delete_msg", message_id=message_id)
+            await self._recall_message(event, message_id)
         except Exception as e:
             logger.warning(f"撤回消息失败：{e}")
+
+    async def _send_qq_official(self, event: AstrMessageEvent, text: str) -> str | None:
+        """通过 QQ 官方事件直接发送文本，并取回消息 ID。
+
+        QQ 官方适配器把 botpy 的发送结果吞掉了，所以这里临时调用
+        _post_send_one 来拿到 API 返回的消息对象。
+        """
+        post_send_one = getattr(event, "_post_send_one", None)
+        if not callable(post_send_one):
+            return None
+        try:
+            ret = await post_send_one(MessageChain().message(text))
+            # 直接走 _post_send_one 会绕过 AstrBot 的发送标记，这里补上
+            if hasattr(event, "_has_send_oper"):
+                event._has_send_oper = True
+            return self._extract_message_id(ret)
+        except Exception as e:
+            logger.debug(f"QQ 官方直接发送失败，退回 event.send：{e}")
+            return None
 
     async def _send_and_track(
         self, event: AstrMessageEvent, text: str, recall: bool
     ) -> bool:
         """发送普通文本并在后台安排撤回；返回 True 表示已发送成功，不需要再 yield。"""
-        try:
-            chat_chain = MessageChain().message(text)
-            action = getattr(event, "send", None)
-            if not callable(action):
+        message_id: str | None = None
+        if self._platform_name(event) == "qq_official":
+            message_id = await self._send_qq_official(event, text)
+            if not message_id:
+                try:
+                    await event.send(MessageChain().message(text))
+                    return True
+                except Exception as e:
+                    logger.debug(f"QQ 官方发送消息失败：{e}")
+                    return False
+        else:
+            try:
+                chat_chain = MessageChain().message(text)
+                action = getattr(event, "send", None)
+                if not callable(action):
+                    return False
+                ret = await action(chat_chain)
+                message_id = self._extract_message_id(ret)
+            except Exception as e:
+                logger.debug(f"直接发送消息失败，退回管线发送：{e}")
                 return False
-            ret = await action(chat_chain)
-        except Exception as e:
-            logger.debug(f"直接发送消息失败，退回管线发送：{e}")
-            return False
-
-        message_id = None
-        if isinstance(ret, dict):
-            message_id = ret.get("message_id") or ret.get("id")
-        elif hasattr(ret, "message_id"):
-            message_id = getattr(ret, "message_id")
 
         if recall and self._auto_recall() and message_id is not None:
             asyncio.create_task(
-                self._recall_after(event, str(message_id), self._recall_seconds())
+                self._recall_after(event, message_id, self._recall_seconds())
             )
-        # 已成功发送（即使 webchat 等平台没有返回 message_id），也不应该再 yield 一次
+        # 已成功发送；有的平台（如 webchat）没有返回 message_id，此时无法撤回
         return True
 
     @staticmethod
