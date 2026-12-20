@@ -40,5 +40,11 @@
     "type": "bool",
     "hint": "开启后下载完成会额外发送 jmcomic 的详细信息（如本子名、章节、进度等，不显示保存路径）",
     "default": false
+  },
+  "delete_archive_after": {
+    "description": "打包后删除归档文件",
+    "type": "bool",
+    "hint": "开启后只删除打包生成的 ZIP/PDF 归档文件，不会改动下载目录里的图片；如果同时开启“是否立即发送”，则在发送完成后删除",
+    "default": false
   }
 }

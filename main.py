@@ -25,7 +25,7 @@ AUTO_RECALL_SECONDS = 60
 JMCOMIC_INSTALL_URL = "https://raw.gitcode.com/nasyt/jmcomic/raw/main/install.sh"
 
 
-@register("nasyt_jm", "nasyt", "调用 jmcomic 命令行下载、搜索、查看本子详情", "0.1.0")
+@register("nasyt_jm", "nasyt", "调用 jmcomic 命令行下载、搜索、查看本子详情", "0.3.0")
 class NasytJmPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
         super().__init__(context)
@@ -52,6 +52,9 @@ class NasytJmPlugin(Star):
 
     def _send_immediately(self) -> bool:
         return self._config_bool("send_immediately", True)
+
+    def _delete_archive_after(self) -> bool:
+        return self._config_bool("delete_archive_after", False)
 
     def _verbose_download(self) -> bool:
         return self._config_bool("verbose_download", False)
@@ -252,6 +255,15 @@ class NasytJmPlugin(Star):
         return self._code_block("\n".join(lines)) if lines else "✅ 下载完成"
 
     @staticmethod
+    def _remove_archive(archive: str) -> None:
+        """只删除打包生成的归档文件，不改动下载目录里的图片。"""
+        try:
+            if os.path.isfile(archive):
+                os.remove(archive)
+        except OSError as e:
+            logger.warning(f"删除归档文件失败：{archive}: {e}")
+
+    @staticmethod
     def _code_block(text: str) -> str:
         return f"```\n{text}\n```"
 
@@ -317,12 +329,20 @@ class NasytJmPlugin(Star):
         if not await self._send_and_track(event, msg, True):
             yield event.plain_result(msg)
         if not self._send_immediately():
+            if self._delete_archive_after():
+                self._remove_archive(archive)
             return
         try:
-            yield event.chain_result([File(name=os.path.basename(archive), file=archive)])
+            # 交给 handle，发送完成后只删除归档文件，不改动下载目录里的图片
+            yield event.chain_result(
+                [File(name=os.path.basename(archive), file=archive)]
+            )
         except Exception as e:
             logger.exception("发送归档文件失败")
             yield event.plain_result(f"⚠️ 发送归档文件失败：{e}")
+        else:
+            if self._delete_archive_after():
+                self._remove_archive(archive)
 
     @filter.regex(JV_REGEX)
     async def cmd_jv(self, event: AstrMessageEvent):

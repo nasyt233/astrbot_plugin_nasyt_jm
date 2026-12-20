@@ -1,6 +1,6 @@
 name: nasyt_jm
 display_name: nasyt脚本扩展jm
 desc: 基于 jmcomic 命令行工具的下载、搜索与详情查询插件
-version: v0.2.0
+version: v0.3.0
 author: NAS油条
 repo: https://github.com/nasyt233/astrbot_plugin_nasyt_jm
