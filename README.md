@@ -32,4 +32,10 @@
 
 ## 依赖
 
-确保 AstrBot 运行环境中可直接执行 `jmcomic`（即已加入 `PATH`）。
+插件会自动检测 `jmcomic` 是否可用；未安装时会自动执行：
+
+```sh
+curl -fsSL https://raw.gitcode.com/nasyt/jmcomic/raw/main/install.sh | sh
+```
+
+安装完成后即可继续下载、搜索或查看详情。

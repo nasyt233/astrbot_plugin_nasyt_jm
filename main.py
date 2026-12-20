@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -21,6 +22,7 @@ JV_PATTERN = re.compile(JV_REGEX)
 JS_PATTERN = re.compile(JS_REGEX)
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 AUTO_RECALL_SECONDS = 60
+JMCOMIC_INSTALL_URL = "https://raw.gitcode.com/nasyt/jmcomic/raw/main/install.sh"
 
 
 @register("nasyt_jm", "nasyt", "调用 jmcomic 命令行下载、搜索、查看本子详情", "0.1.0")
@@ -71,6 +73,29 @@ class NasytJmPlugin(Star):
             return getter()
         return getattr(event, "message_str", "") or ""
 
+    async def _ensure_jmcomic(self) -> tuple[bool, str]:
+        """确保 jmcomic 可用；未安装时自动运行官方安装脚本。"""
+        if shutil.which("jmcomic"):
+            return True, ""
+        try:
+            logger.info(f"[jmcomic] 未检测到 jmcomic，开始自动安装：{JMCOMIC_INSTALL_URL}")
+            proc = await asyncio.create_subprocess_shell(
+                f'curl -fsSL "{JMCOMIC_INSTALL_URL}" | sh',
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            stdout, stderr = await proc.communicate()
+            out = (stdout + stderr).decode("utf-8", errors="ignore").strip()
+            if proc.returncode != 0:
+                return False, f"❌ jmcomic 自动安装失败：{out or proc.returncode}"
+            if not shutil.which("jmcomic"):
+                return False, "❌ jmcomic 安装脚本执行完成，但仍未在 PATH 中找到 jmcomic"
+            logger.info("[jmcomic] 自动安装完成")
+            return True, ""
+        except Exception as e:
+            logger.exception("jmcomic 自动安装异常")
+            return False, f"❌ jmcomic 自动安装异常：{e}"
+
     async def _exec(
         self, args: list[str]
     ) -> tuple[int, str]:
@@ -78,6 +103,9 @@ class NasytJmPlugin(Star):
 
         返回 (退出码, 合并后的输出)。
         """
+        ok, install_error = await self._ensure_jmcomic()
+        if not ok:
+            return 1, install_error
         try:
             proc = await asyncio.create_subprocess_exec(
                 "jmcomic",
@@ -93,7 +121,7 @@ class NasytJmPlugin(Star):
                 combined = "✅ 命令执行完成，无输出" if proc.returncode == 0 else f"❌ jmcomic 退出码：{proc.returncode}"
             return proc.returncode or 0, combined
         except FileNotFoundError:
-            return 1, "❌ 未找到 jmcomic 命令，请确认 jmcomic 已加入环境变量"
+            return 1, "❌ 未找到 jmcomic 命令，请确认 jmcomic 已加入环境变量（已尝试自动安装）"
         except Exception as e:
             logger.exception("执行 jmcomic 异常")
             return 1, f"❌ 执行异常: {str(e)}"
