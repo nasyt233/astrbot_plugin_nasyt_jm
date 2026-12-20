@@ -50,6 +50,27 @@ class NasytJmPlugin(Star):
         value = str((self.config or {}).get("pack_format", "zip") or "zip").strip().lower()
         return "pdf" if value == "pdf" else "zip"
 
+    def _pack_password_mode(self) -> str:
+        value = (
+            str((self.config or {}).get("pack_password_mode", "none") or "none")
+            .strip()
+            .lower()
+        )
+        if value in ("jm", "jm_id", "id", "本子id", "本子ID", "本子id", "jm号码"):
+            return "jm"
+        if value in ("custom", "自定义", "custom_password", "自定义密码"):
+            return "custom"
+        return "none"
+
+    def _pack_password(self, album_id: str) -> str | None:
+        mode = self._pack_password_mode()
+        if mode == "jm":
+            return album_id
+        if mode == "custom":
+            value = str((self.config or {}).get("pack_password", "") or "").strip()
+            return value or None
+        return None
+
     def _send_immediately(self) -> bool:
         return self._config_bool("send_immediately", True)
 
@@ -402,6 +423,9 @@ class NasytJmPlugin(Star):
         if self._pack_enabled():
             pack_format = self._pack_format()
             args += ["--pack", pack_format]
+            password = self._pack_password(album_id)
+            if password:
+                args += ["--password", password]
 
         code, res = await self._exec(args)
         after = self._snapshot(download_dir)

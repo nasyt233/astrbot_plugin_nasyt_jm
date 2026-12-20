@@ -23,6 +23,8 @@
 | `download_dir` | 字符串 | 下载目录，默认 `./downloads` |
 | `pack_cbz` | 布尔 | 是否打包，开启后下载完成自动打包 |
 | `pack_format` | 字符串 | 打包格式，可选 `zip` 或 `pdf`，默认 `zip` |
+| `pack_password_mode` | 字符串 | 打包密码方式：`none` 不加密、`jm` 使用下载的 JM 号码、`custom` 自定义密码 |
+| `pack_password` | 字符串 | 自定义打包密码，仅在 `pack_password_mode` 为 `custom` 时使用 |
 | `send_immediately` | 布尔 | 是否立即发送，开启后打包完成直接发送归档文件 |
 | `auto_recall` | 布尔 | 是否自动撤回普通消息，默认开启 |
 | `recall_seconds` | 整数 | 普通消息发送后多少秒撤回，默认 60 秒 |

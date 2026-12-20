@@ -17,6 +17,18 @@
     "hint": "可选 zip 或 pdf，仅在开启打包时生效",
     "default": "zip"
   },
+  "pack_password_mode": {
+    "description": "打包密码方式",
+    "type": "string",
+    "hint": "none=不设置密码；jm=使用下载的 JM 号码作为密码；custom=使用自定义密码。适用于 ZIP 和 PDF",
+    "default": "none"
+  },
+  "pack_password": {
+    "description": "自定义打包密码",
+    "type": "string",
+    "hint": "仅在密码方式为 custom 时使用；留空则不加密码",
+    "default": ""
+  },
   "send_immediately": {
     "description": "是否立即发送",
     "type": "bool",
